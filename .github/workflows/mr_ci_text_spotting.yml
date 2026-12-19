@@ -53,7 +53,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             setup.py
-            .github/workflows/mr_ci_text_spotting.yml
+            .github/text-spotting-requirements.txt
 
       - name: Install ninja-build tool
         uses: seanmiddleditch/gha-setup-ninja@v5
@@ -71,11 +71,28 @@ jobs:
           python -m pip install numpy==1.26.4 torch==2.12.0 torchvision==0.27.0 --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
           python -m pip install ".[dev]"
           python -m pip install pytest-cov
-          python -m pip install --no-build-isolation 'git+https://github.com/facebookresearch/detectron2.git@8b61e102e7708427e039ecd9691bf159f4d34e5d'
-          python -m pip install --no-build-isolation 'git+https://github.com/maps-as-data/DeepSolo.git@22b95e554ed13ee1166edf6159814c28d43a3f1e'
-          python -m pip install --no-build-isolation 'git+https://github.com/maps-as-data/DPText-DETR.git@490b5484d2ed65973395c3ee3034a578b9c03839'
-          python -m pip install --no-build-isolation 'git+https://github.com/maps-as-data/MapTextPipeline.git@27351a1b39f5b751c562e729aebbe28e1da3d7a3'
-          python -m pip install --no-build-isolation 'git+https://github.com/maps-as-data/Self-Sequencer.git@8efe011b92896ddf894c109f41fd29161477e0b7#subdirectory=WordSpotter' # install the wordspotter package
+
+      # The text spotting packages are compiled from source (pinned in
+      # .github/text-spotting-requirements.txt), so cache the built wheels
+      - name: Cache text spotting wheels
+        id: ts-wheels
+        uses: actions/cache@v6
+        with:
+          path: ts-wheels
+          key: ts-wheels-${{ runner.os }}-py3.11-torch2.12.0-${{ hashFiles('.github/text-spotting-requirements.txt') }}
+
+      - name: Build text spotting wheels
+        if: steps.ts-wheels.outputs.cache-hit != 'true'
+        run: |
+          # build one at a time, installing each, as later packages build against detectron2
+          while read -r spec; do
+            python -m pip wheel --no-deps --no-build-isolation -w ts-wheels "$spec"
+            python -m pip install ts-wheels/*.whl
+          done < .github/text-spotting-requirements.txt
+
+      - name: Install text spotting packages
+        run: |
+          python -m pip install ts-wheels/*.whl
 
       - name: Disk space after install
         run: |
